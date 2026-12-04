@@ -674,9 +674,9 @@ dependencies = [
 
 [[package]]
 name = "dprint-core"
-version = "0.75.2"
+version = "0.80.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41d1b3e059b1b7519ef780acfa054650c095c7a6550e48f5da3a6f3ade945f6b"
+checksum = "30ee6e7b0d6ef1b7b89f6e0f7a1f9fedfbff23ab0f66905f2e8bc7ffc8e873ea"
 dependencies = [
  "indexmap",
  "serde",
