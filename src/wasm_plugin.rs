@@ -71,7 +71,7 @@ impl SyncPluginHandler<Configuration> for BiomePluginHandler {
     request: SyncFormatRequest<Configuration>,
     _format_with_host: impl FnMut(SyncHostFormatRequest) -> FormatResult,
   ) -> FormatResult {
-    let text = String::from_utf8_lossy(&request.file_bytes);
+    let text = String::from_utf8(request.file_bytes)?;
     let maybe_text = match request.range {
       Some(range) => super::format_text_range(request.file_path, &text, range, request.config),
       None => super::format_text(request.file_path, &text, request.config),
