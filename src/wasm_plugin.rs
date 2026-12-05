@@ -15,7 +15,7 @@ use dprint_core::plugins::PluginResolveConfigurationResult;
 use dprint_core::plugins::SyncFormatRequest;
 use dprint_core::plugins::SyncHostFormatRequest;
 use dprint_core::plugins::SyncPluginHandler;
-use dprint_core::plugins::decode_file_bytes;
+use dprint_core::plugins::format_file_bytes_as_text;
 
 struct BiomePluginHandler;
 
@@ -73,14 +73,13 @@ impl SyncPluginHandler<Configuration> for BiomePluginHandler {
     request: SyncFormatRequest<Configuration>,
     _format_with_host: impl FnMut(SyncHostFormatRequest) -> FormatResult,
   ) -> FormatResult {
-    let (text, encoding) = decode_file_bytes(request.file_bytes)?;
-    let range = request.range.map(|range| encoding.text_range(&text, range));
-    let maybe_text = match range {
-      Some(range) => super::format_text_range(request.file_path, &text, range, request.config),
-      None => super::format_text(request.file_path, &text, request.config),
-    }
-    .map_err(FormatError::new)?;
-    Ok(maybe_text.map(|t| encoding.encode(t)))
+    format_file_bytes_as_text(request.file_bytes, request.range, |text, range| {
+      match range {
+        Some(range) => super::format_text_range(request.file_path, &text, range, request.config),
+        None => super::format_text(request.file_path, &text, request.config),
+      }
+      .map_err(FormatError::new)
+    })
   }
 }
 
