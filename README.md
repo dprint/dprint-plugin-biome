@@ -49,14 +49,14 @@ Each language has a `<language>.enabled` option that decides if the plugin forma
 }
 ```
 
-| Option               | Files                         | Default |
-| -------------------- | ----------------------------- | ------- |
-| `javascript.enabled` | `.js`, `.jsx`, `.cjs`, `.mjs` | `true`  |
-| `typescript.enabled` | `.ts`, `.tsx`, `.cts`, `.mts` | `true`  |
-| `json.enabled`       | `.json`                       | `true`  |
-| `jsonc.enabled`      | `.jsonc`                      | `true`  |
-| `css.enabled`        | `.css`                        | `false` |
-| `graphql.enabled`    | `.graphql`                    | `false` |
+| Option               | Files                           | Default |
+| -------------------- | ------------------------------- | ------- |
+| `javascript.enabled` | `.js`, `.jsx`, `.cjs`, `.mjs`   | `true`  |
+| `typescript.enabled` | `.ts`, `.tsx`, `.cts`, `.mts`   | `true`  |
+| `json.enabled`       | `.json`                         | `true`  |
+| `jsonc.enabled`      | `.jsonc`                        | `true`  |
+| `css.enabled`        | `.css`                          | `false` |
+| `graphql.enabled`    | `.graphql`, `.graphqls`, `.gql` | `false` |
 
 A disabled language's files are no longer matched by this plugin, so dprint formats them with the next plugin that matches them, if any.
 
