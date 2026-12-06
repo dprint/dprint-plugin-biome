@@ -26,7 +26,6 @@ use dprint_core::configuration::NewLineKind;
 use dprint_core::configuration::resolve_new_line_kind;
 use std::ops::Range;
 use std::path::Path;
-use std::str::FromStr;
 
 use crate::configuration::Configuration;
 use crate::configuration::Language;
@@ -272,8 +271,7 @@ fn build_json_options(
   }
   if let Some(line_width) = config.json_line_width {
     options = options.with_line_width(
-      LineWidth::from_str(&line_width.to_string())
-        .map_err(|err| FormatError::Config(format!("{} (Value: {})", err, line_width)))?,
+      LineWidth::try_from(line_width).map_err(|err| FormatError::Config(format!("{} (Value: {})", err, line_width)))?,
     );
   }
   if let Some(value) = config.json_delimiter_spacing {
@@ -321,8 +319,7 @@ fn build_css_options(
   }
   if let Some(line_width) = config.css_line_width {
     options = options.with_line_width(
-      LineWidth::from_str(&line_width.to_string())
-        .map_err(|err| FormatError::Config(format!("{} (Value: {})", err, line_width)))?,
+      LineWidth::try_from(line_width).map_err(|err| FormatError::Config(format!("{} (Value: {})", err, line_width)))?,
     );
   }
   if let Some(quote_style) = &config.css_quote_style {
@@ -362,8 +359,7 @@ fn build_graphql_options(
   }
   if let Some(line_width) = config.graphql_line_width {
     options = options.with_line_width(
-      LineWidth::from_str(&line_width.to_string())
-        .map_err(|err| FormatError::Config(format!("{} (Value: {})", err, line_width)))?,
+      LineWidth::try_from(line_width).map_err(|err| FormatError::Config(format!("{} (Value: {})", err, line_width)))?,
     );
   }
   if let Some(quote_style) = &config.graphql_quote_style {
@@ -407,8 +403,7 @@ fn build_js_options(
   }
   if let Some(line_width) = config.javascript_line_width {
     options = options.with_line_width(
-      LineWidth::from_str(&line_width.to_string())
-        .map_err(|err| FormatError::Config(format!("{} (Value: {})", err, line_width)))?,
+      LineWidth::try_from(line_width).map_err(|err| FormatError::Config(format!("{} (Value: {})", err, line_width)))?,
     );
   }
 

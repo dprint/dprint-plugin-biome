@@ -1,5 +1,5 @@
 -- file.json --
-~~ json.indentStyle: space, json.indentSize: 4, json.lineWidth: 20, javascript.indentStyle: tab, javascript.indentSize: 8, javascript.lineWidth: 1000 ~~
+~~ json.indentStyle: space, json.indentSize: 4, json.lineWidth: 20, javascript.indentStyle: tab, javascript.indentSize: 8, javascript.lineWidth: 320 ~~
 == test json ==
 {
   "other": 5, "asdf": ["asdfasdfasdfasdfasdfasdfasdfasdf", 1212]}

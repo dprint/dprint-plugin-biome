@@ -202,6 +202,46 @@ fn new_line_kind_auto_keeps_file_line_endings() {
 }
 
 #[test]
+fn unsupported_line_width_is_a_config_diagnostic() {
+  let global_config = GlobalConfiguration {
+    line_width: Some(400),
+    ..Default::default()
+  };
+  let result = resolve_config(ConfigKeyMap::new(), &global_config);
+  assert_eq!(get_diagnostic_property_names(&result.diagnostics), vec!["lineWidth"]);
+
+  // a supported value in the plugin config is used instead
+  let mut config_map = ConfigKeyMap::new();
+  config_map.insert("lineWidth".to_string(), ConfigKeyValue::from_i32(120));
+  let result = resolve_config(config_map, &global_config);
+  assert!(result.diagnostics.is_empty());
+  assert_eq!(result.config.javascript_line_width, Some(120));
+
+  // as long as every language has one
+  let mut config_map = ConfigKeyMap::new();
+  for key in ["javascript.lineWidth", "json.lineWidth", "css.lineWidth"] {
+    config_map.insert(key.to_string(), ConfigKeyValue::from_i32(120));
+  }
+  let result = resolve_config(config_map, &global_config);
+  assert_eq!(get_diagnostic_property_names(&result.diagnostics), vec!["lineWidth"]);
+
+  let mut config_map = ConfigKeyMap::new();
+  config_map.insert("lineWidth".to_string(), ConfigKeyValue::from_i32(321));
+  config_map.insert("json.lineWidth".to_string(), ConfigKeyValue::from_i32(0));
+  config_map.insert("css.lineWidth".to_string(), ConfigKeyValue::from_i32(320));
+  let result = resolve_config(config_map, &GlobalConfiguration::default());
+  assert_eq!(
+    get_diagnostic_property_names(&result.diagnostics),
+    vec!["lineWidth", "json.lineWidth"]
+  );
+  assert_eq!(
+    result.diagnostics[0].message,
+    "Expected a line width between 1 and 320, but found 321."
+  );
+  assert_eq!(result.config.css_line_width, Some(320));
+}
+
+#[test]
 fn css_modules_config_resolves() {
   let mut config_map = ConfigKeyMap::new();
   config_map.insert("css.cssModules".to_string(), ConfigKeyValue::from_bool(true));
@@ -304,4 +344,8 @@ fn range_of(text: &str, start: &str, end: &str) -> std::ops::Range<usize> {
   let start = text.find(start).unwrap();
   let end = start + text[start..].find(end).unwrap() + end.len();
   start..end
+}
+
+fn get_diagnostic_property_names(diagnostics: &[ConfigurationDiagnostic]) -> Vec<&str> {
+  diagnostics.iter().map(|d| d.property_name.as_str()).collect()
 }
