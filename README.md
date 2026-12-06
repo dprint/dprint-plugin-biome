@@ -75,4 +75,4 @@ This repo automatically upgrades to the latest version of Biome once a day. You 
 
 https://github.com/dprint/dprint-plugin-biome/blob/main/Cargo.toml
 
-At the moment, the version of this plugin does not reflect the version of Biome. This is just in case there are any small bug fixes that need to be made as this plugin is quite new. After a while I'll try to match the versions.
+At the moment, the version of this plugin does not reflect the version of Biome.
