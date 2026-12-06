@@ -1,6 +1,7 @@
 use super::Configuration;
 use super::IndentStyle;
 use super::LineEnding;
+use biome_formatter::LineWidth;
 use dprint_core::configuration::*;
 
 /// Resolves configuration from a collection of key value strings.
@@ -39,7 +40,7 @@ pub fn resolve_config(
   let indent_width = get_nullable_value(&mut config, "indentWidth", &mut diagnostics)
     .or_else(|| get_nullable_value(&mut config, "indentSize", &mut diagnostics))
     .or(global_config.indent_width);
-  let line_width = get_nullable_value(&mut config, "lineWidth", &mut diagnostics).or(
+  let line_width = get_line_width(&mut config, "lineWidth", &mut diagnostics).or(
     global_config
       .line_width
       .map(|l| std::cmp::min(u16::MAX as u32, l) as u16),
@@ -61,13 +62,13 @@ pub fn resolve_config(
     css_trailing_newline: get_nullable_value(&mut config, "css.trailingNewline", &mut diagnostics),
     css_enabled: get_nullable_value(&mut config, "css.enabled", &mut diagnostics),
     css_indent_width: get_nullable_value(&mut config, "css.indentWidth", &mut diagnostics).or(indent_width),
-    css_line_width: get_nullable_value(&mut config, "css.lineWidth", &mut diagnostics).or(line_width),
+    css_line_width: get_line_width(&mut config, "css.lineWidth", &mut diagnostics).or(line_width),
     css_quote_style: get_nullable_value(&mut config, "css.quoteStyle", &mut diagnostics).or(quote_style),
     css_indent_style: get_nullable_value(&mut config, "css.indentStyle", &mut diagnostics).or(indent_style),
     graphql_trailing_newline: get_nullable_value(&mut config, "graphql.trailingNewline", &mut diagnostics),
     graphql_enabled: get_nullable_value(&mut config, "graphql.enabled", &mut diagnostics),
     graphql_indent_width: get_nullable_value(&mut config, "graphql.indentWidth", &mut diagnostics).or(indent_width),
-    graphql_line_width: get_nullable_value(&mut config, "graphql.lineWidth", &mut diagnostics).or(line_width),
+    graphql_line_width: get_line_width(&mut config, "graphql.lineWidth", &mut diagnostics).or(line_width),
     graphql_quote_style: get_nullable_value(&mut config, "graphql.quoteStyle", &mut diagnostics).or(quote_style),
     graphql_indent_style: get_nullable_value(&mut config, "graphql.indentStyle", &mut diagnostics).or(indent_style),
     graphql_bracket_spacing: get_nullable_value(&mut config, "graphql.bracketSpacing", &mut diagnostics)
@@ -83,7 +84,7 @@ pub fn resolve_config(
     javascript_indent_width: get_nullable_value(&mut config, "javascript.indentWidth", &mut diagnostics)
       .or_else(|| get_nullable_value(&mut config, "javascript.indentSize", &mut diagnostics))
       .or(indent_width),
-    javascript_line_width: get_nullable_value(&mut config, "javascript.lineWidth", &mut diagnostics).or(line_width),
+    javascript_line_width: get_line_width(&mut config, "javascript.lineWidth", &mut diagnostics).or(line_width),
     javascript_quote_style: get_nullable_value(&mut config, "javascript.quoteStyle", &mut diagnostics).or(quote_style),
     json_delimiter_spacing: get_nullable_value(&mut config, "json.delimiterSpacing", &mut diagnostics),
     json_trailing_newline: get_nullable_value(&mut config, "json.trailingNewline", &mut diagnostics),
@@ -95,7 +96,7 @@ pub fn resolve_config(
     json_indent_width: get_nullable_value(&mut config, "json.indentWidth", &mut diagnostics)
       .or_else(|| get_nullable_value(&mut config, "json.indentSize", &mut diagnostics))
       .or(indent_width),
-    json_line_width: get_nullable_value(&mut config, "json.lineWidth", &mut diagnostics).or(line_width),
+    json_line_width: get_line_width(&mut config, "json.lineWidth", &mut diagnostics).or(line_width),
     quote_properties: get_nullable_value(&mut config, "quoteProperties", &mut diagnostics),
     semicolons: get_nullable_value(&mut config, "semicolons", &mut diagnostics),
     arrow_parentheses: get_nullable_value(&mut config, "arrowParentheses", &mut diagnostics),
@@ -111,10 +112,54 @@ pub fn resolve_config(
     typescript_enabled: get_nullable_value(&mut config, "typescript.enabled", &mut diagnostics),
   };
 
+  // the values set in this plugin's config were checked above, so an invalid one left here came from the global config
+  if let Some(global_line_width) = global_config.line_width
+    && [
+      resolved_config.css_line_width,
+      resolved_config.graphql_line_width,
+      resolved_config.javascript_line_width,
+      resolved_config.json_line_width,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|value| !is_valid_line_width(value))
+  {
+    diagnostics.push(ConfigurationDiagnostic {
+      property_name: "lineWidth".to_string(),
+      message: format!(
+        "The global lineWidth of {global_line_width} is not supported by Biome, which needs a line width between {} and {}. Set a supported \"lineWidth\" in the \"biome\" config.",
+        LineWidth::MIN,
+        LineWidth::MAX
+      ),
+    });
+  }
+
   diagnostics.extend(get_unknown_property_diagnostics(config));
 
   ResolveConfigurationResult {
     config: resolved_config,
     diagnostics,
   }
+}
+
+/// Gets a line width, reporting a diagnostic when Biome doesn't support it.
+fn get_line_width(config: &mut ConfigKeyMap, key: &str, diagnostics: &mut Vec<ConfigurationDiagnostic>) -> Option<u16> {
+  let value = get_nullable_value(config, key, diagnostics)?;
+  if is_valid_line_width(value) {
+    Some(value)
+  } else {
+    diagnostics.push(ConfigurationDiagnostic {
+      property_name: key.to_string(),
+      message: format!(
+        "Expected a line width between {} and {}, but found {value}.",
+        LineWidth::MIN,
+        LineWidth::MAX
+      ),
+    });
+    None
+  }
+}
+
+fn is_valid_line_width(value: u16) -> bool {
+  LineWidth::try_from(value).is_ok()
 }

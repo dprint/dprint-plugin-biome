@@ -1,4 +1,4 @@
-~~ javascript.indentStyle: space, javascript.indentSize: 4, javascript.lineWidth: 20, json.indentStyle: tab, json.indentSize: 8, json.lineWidth: 1000 ~~
+~~ javascript.indentStyle: space, javascript.indentSize: 4, javascript.lineWidth: 20, json.indentStyle: tab, json.indentSize: 8, json.lineWidth: 320 ~~
 == test json ==
 const test = {
   "other": 5, "asdf": ["asdfasdfasdfasdfasdfasdfasdfasdf", 1212]}
