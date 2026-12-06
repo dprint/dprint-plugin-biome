@@ -22,6 +22,8 @@ use biome_languages::JsFileSource;
 use biome_text_size::TextRange;
 use biome_text_size::TextSize;
 use camino::Utf8Path;
+use dprint_core::configuration::NewLineKind;
+use dprint_core::configuration::resolve_new_line_kind;
 use std::ops::Range;
 use std::path::Path;
 use std::str::FromStr;
@@ -84,6 +86,7 @@ fn format(
   if !config.is_language_enabled(language) {
     return Ok(None);
   }
+  let line_ending = resolve_line_ending(config.line_ending, input_text);
   let output = match language {
     Language::Json | Language::Jsonc => {
       let tree = parse_json(
@@ -106,7 +109,7 @@ fn format(
         return Err(FormatError::Parse(get_diagnostics_message(tree.into_diagnostics())));
       }
 
-      let options = build_json_options(config)?;
+      let options = build_json_options(config, line_ending)?;
       let syntax = tree.syntax();
       match range {
         Some(range) => {
@@ -125,7 +128,7 @@ fn format(
         return Ok(None);
       };
 
-      let options = build_js_options(config, syntax)?;
+      let options = build_js_options(config, syntax, line_ending)?;
       let tree = biome_js_parser::parse(
         input_text,
         syntax,
@@ -154,7 +157,7 @@ fn format(
         return Ok(None);
       };
 
-      let options = build_css_options(config, syntax)?;
+      let options = build_css_options(config, syntax, line_ending)?;
       let tree = biome_css_parser::parse_css(
         input_text,
         syntax,
@@ -187,7 +190,7 @@ fn format(
       if range.is_some() {
         return Ok(None);
       }
-      let options = build_graphql_options(config)?;
+      let options = build_graphql_options(config, line_ending)?;
       let tree = biome_graphql_parser::parse_graphql(input_text);
       if tree.has_errors() {
         return Err(FormatError::Parse(get_diagnostics_message(tree.into_diagnostics())));
@@ -222,6 +225,19 @@ fn splice_printed_range(input_text: &str, printed: Printed) -> Option<String> {
   Some(formatted)
 }
 
+/// Gets the line ending Biome should use, picking the one the file already uses for `auto`.
+fn resolve_line_ending(line_ending: Option<crate::configuration::LineEnding>, input_text: &str) -> Option<LineEnding> {
+  Some(match line_ending? {
+    crate::configuration::LineEnding::Lf => LineEnding::Lf,
+    crate::configuration::LineEnding::Cr => LineEnding::Cr,
+    crate::configuration::LineEnding::Crlf => LineEnding::Crlf,
+    crate::configuration::LineEnding::Auto => match resolve_new_line_kind(input_text, NewLineKind::Auto) {
+      "\r\n" => LineEnding::Crlf,
+      _ => LineEnding::Lf,
+    },
+  })
+}
+
 fn get_diagnostics_message(diagnostics: Vec<ParseDiagnostic>) -> String {
   let mut text = String::new();
   for (i, diagnostic) in diagnostics.into_iter().enumerate() {
@@ -235,7 +251,10 @@ fn get_diagnostics_message(diagnostics: Vec<ParseDiagnostic>) -> String {
   text
 }
 
-fn build_json_options(config: &Configuration) -> Result<JsonFormatOptions, FormatError> {
+fn build_json_options(
+  config: &Configuration,
+  line_ending: Option<LineEnding>,
+) -> Result<JsonFormatOptions, FormatError> {
   let mut options = JsonFormatOptions::default();
   if let Some(indent_style) = config.json_indent_style {
     options = options.with_indent_style(match indent_style {
@@ -248,12 +267,8 @@ fn build_json_options(config: &Configuration) -> Result<JsonFormatOptions, Forma
   {
     options = options.with_indent_width(value);
   }
-  if let Some(line_ending) = config.line_ending {
-    options = options.with_line_ending(match line_ending {
-      crate::configuration::LineEnding::Lf => LineEnding::Lf,
-      crate::configuration::LineEnding::Cr => LineEnding::Cr,
-      crate::configuration::LineEnding::Crlf => LineEnding::Crlf,
-    });
+  if let Some(line_ending) = line_ending {
+    options = options.with_line_ending(line_ending);
   }
   if let Some(line_width) = config.json_line_width {
     options = options.with_line_width(
@@ -287,7 +302,11 @@ fn build_json_options(config: &Configuration) -> Result<JsonFormatOptions, Forma
   Ok(options)
 }
 
-fn build_css_options(config: &Configuration, syntax: CssFileSource) -> Result<CssFormatOptions, FormatError> {
+fn build_css_options(
+  config: &Configuration,
+  syntax: CssFileSource,
+  line_ending: Option<LineEnding>,
+) -> Result<CssFormatOptions, FormatError> {
   let mut options = CssFormatOptions::new(syntax);
   if let Some(indent_style) = config.css_indent_style {
     options = options.with_indent_style(match indent_style {
@@ -318,18 +337,17 @@ fn build_css_options(config: &Configuration, syntax: CssFileSource) -> Result<Cs
   if let Some(value) = config.css_trailing_newline {
     options = options.with_trailing_newline(value.into());
   }
-  if let Some(value) = config.line_ending {
-    options = options.with_line_ending(match value {
-      crate::configuration::LineEnding::Lf => LineEnding::Lf,
-      crate::configuration::LineEnding::Cr => LineEnding::Cr,
-      crate::configuration::LineEnding::Crlf => LineEnding::Crlf,
-    });
+  if let Some(line_ending) = line_ending {
+    options = options.with_line_ending(line_ending);
   }
 
   Ok(options)
 }
 
-fn build_graphql_options(config: &Configuration) -> Result<GraphqlFormatOptions, FormatError> {
+fn build_graphql_options(
+  config: &Configuration,
+  line_ending: Option<LineEnding>,
+) -> Result<GraphqlFormatOptions, FormatError> {
   let mut options = GraphqlFormatOptions::new();
   if let Some(indent_style) = config.graphql_indent_style {
     options = options.with_indent_style(match indent_style {
@@ -360,25 +378,21 @@ fn build_graphql_options(config: &Configuration) -> Result<GraphqlFormatOptions,
   if let Some(value) = config.graphql_trailing_newline {
     options = options.with_trailing_newline(value.into());
   }
-  if let Some(value) = config.line_ending {
-    options = options.with_line_ending(match value {
-      crate::configuration::LineEnding::Lf => LineEnding::Lf,
-      crate::configuration::LineEnding::Cr => LineEnding::Cr,
-      crate::configuration::LineEnding::Crlf => LineEnding::Crlf,
-    });
+  if let Some(line_ending) = line_ending {
+    options = options.with_line_ending(line_ending);
   }
 
   Ok(options)
 }
 
-fn build_js_options(config: &Configuration, syntax: JsFileSource) -> Result<JsFormatOptions, FormatError> {
+fn build_js_options(
+  config: &Configuration,
+  syntax: JsFileSource,
+  line_ending: Option<LineEnding>,
+) -> Result<JsFormatOptions, FormatError> {
   let mut options = JsFormatOptions::new(syntax);
-  if let Some(line_ending) = config.line_ending {
-    options = options.with_line_ending(match line_ending {
-      crate::configuration::LineEnding::Crlf => LineEnding::Crlf,
-      crate::configuration::LineEnding::Lf => LineEnding::Lf,
-      crate::configuration::LineEnding::Cr => LineEnding::Cr,
-    });
+  if let Some(line_ending) = line_ending {
+    options = options.with_line_ending(line_ending);
   }
   if let Some(indent_style) = config.javascript_indent_style {
     options = options.with_indent_style(match indent_style {

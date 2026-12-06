@@ -53,7 +53,8 @@ pub fn resolve_config(
       match global_config.new_line_kind {
         Some(NewLineKind::CarriageReturnLineFeed) => Some(LineEnding::Crlf),
         Some(NewLineKind::LineFeed) => Some(LineEnding::Lf),
-        _ => None,
+        Some(NewLineKind::Auto) => Some(LineEnding::Auto),
+        None => None,
       },
     ),
     css_delimiter_spacing: get_nullable_value(&mut config, "css.delimiterSpacing", &mut diagnostics),
