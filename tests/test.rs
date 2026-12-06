@@ -156,6 +156,18 @@ fn language_enabled_defaults() {
 }
 
 #[test]
+fn formats_all_graphql_extensions() {
+  let config = Configuration {
+    graphql_enabled: Some(true),
+    ..Default::default()
+  };
+  for file_name in ["file.graphql", "file.graphqls", "file.gql", "file.GQL"] {
+    let output = format_text(&PathBuf::from(file_name), "query{a}", &config).unwrap();
+    assert_eq!(output.as_deref(), Some("query {\n\ta\n}\n"), "{file_name}");
+  }
+}
+
+#[test]
 fn new_line_kind_auto_keeps_file_line_endings() {
   let global_config = GlobalConfiguration {
     new_line_kind: Some(NewLineKind::Auto),

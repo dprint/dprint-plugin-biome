@@ -208,7 +208,7 @@ impl Language {
       Language::Json => &["json"],
       Language::Jsonc => &["jsonc"],
       Language::Css => &["css"],
-      Language::Graphql => &["graphql"],
+      Language::Graphql => &["graphql", "graphqls", "gql"],
     }
   }
 }
