@@ -6,7 +6,7 @@ edition = "2024"
 keywords = ["formatting", "formatter", "biome"]
 license = "MIT"
 repository = "https://github.com/dprint/dprint-plugin-biome"
-description = "JavaScript/TypeScript/JSON formatter for dprint via Biome."
+description = "JavaScript/TypeScript, JSON, CSS and GraphQL formatter for dprint via Biome."
 
 [lib]
 crate-type = ["lib", "cdylib"]
