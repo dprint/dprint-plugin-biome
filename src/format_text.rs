@@ -519,4 +519,63 @@ mod test {
     // biome chooses to keep the bom so respect that
     assert_eq!(result, "\u{FEFF}{}\n");
   }
+
+  /// The schema is written by hand, so this catches its defaults drifting from Biome's.
+  #[test]
+  fn schema_defaults_match_biome_defaults() {
+    use crate::configuration::resolve_config;
+    use dprint_core::configuration::ConfigKeyMap;
+    use dprint_core::configuration::GlobalConfiguration;
+
+    let schema: serde_json::Value = serde_json::from_str(include_str!("../deployment/schema.json")).unwrap();
+    let definitions = &schema["definitions"];
+    let defaults = schema["properties"]
+      .as_object()
+      .unwrap()
+      .iter()
+      .map(|(name, property)| {
+        let property = match property["$ref"].as_str() {
+          Some(reference) => &definitions[reference.strip_prefix("#/definitions/").unwrap()],
+          None => property,
+        };
+        let default = property
+          .get("default")
+          .unwrap_or_else(|| panic!("no default for {name}"));
+        (name.clone(), default.clone())
+      })
+      .collect::<serde_json::Map<_, _>>();
+    let defaults: ConfigKeyMap = serde_json::from_value(defaults.into()).unwrap();
+    let result = resolve_config(defaults, &GlobalConfiguration::default());
+    assert!(result.diagnostics.is_empty(), "{}", result.diagnostics[0].message);
+    let schema_config = result.config;
+    let default_config = Configuration::default();
+
+    for language in Language::ALL {
+      assert_eq!(
+        schema_config.is_language_enabled(language),
+        default_config.is_language_enabled(language),
+        "{language:?}"
+      );
+    }
+    let line_ending = |config: &Configuration| resolve_line_ending(config.line_ending, "");
+    let js_options = |config: &Configuration, syntax| build_js_options(config, syntax, line_ending(config)).unwrap();
+    for syntax in [
+      JsFileSource::js_module(),
+      JsFileSource::jsx(),
+      JsFileSource::ts(),
+      JsFileSource::tsx(),
+    ] {
+      assert_eq!(js_options(&schema_config, syntax), js_options(&default_config, syntax));
+    }
+    let json_options = |config: &Configuration| build_json_options(config, line_ending(config)).unwrap();
+    assert_eq!(json_options(&schema_config), json_options(&default_config));
+    let css_options =
+      |config: &Configuration| build_css_options(config, CssFileSource::css(), line_ending(config)).unwrap();
+    assert_eq!(css_options(&schema_config), css_options(&default_config));
+    let graphql_options = |config: &Configuration| build_graphql_options(config, line_ending(config)).unwrap();
+    assert_eq!(graphql_options(&schema_config), graphql_options(&default_config));
+    // these are parser options that default to off in `format`
+    assert_eq!(schema_config.css_css_modules, Some(false));
+    assert_eq!(schema_config.css_tailwind_directives, Some(false));
+  }
 }
