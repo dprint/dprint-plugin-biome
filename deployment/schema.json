@@ -88,7 +88,7 @@
   }],
   "definitions": {
     "indentWidth": {
-      "description": "The number of characters for an indent. A value over 24 is ignored.",
+      "description": "The number of characters for an indent.",
       "default": 2,
       "type": "integer",
       "minimum": 0,

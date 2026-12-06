@@ -242,6 +242,38 @@ fn unsupported_line_width_is_a_config_diagnostic() {
 }
 
 #[test]
+fn unsupported_indent_width_is_a_config_diagnostic() {
+  let global_config = GlobalConfiguration {
+    indent_width: Some(25),
+    ..Default::default()
+  };
+  let result = resolve_config(ConfigKeyMap::new(), &global_config);
+  assert_eq!(get_diagnostic_property_names(&result.diagnostics), vec!["indentWidth"]);
+
+  // a supported value in the plugin config is used instead
+  let mut config_map = ConfigKeyMap::new();
+  config_map.insert("indentWidth".to_string(), ConfigKeyValue::from_i32(4));
+  let result = resolve_config(config_map, &global_config);
+  assert!(result.diagnostics.is_empty());
+  assert_eq!(result.config.javascript_indent_width, Some(4));
+
+  let mut config_map = ConfigKeyMap::new();
+  config_map.insert("indentSize".to_string(), ConfigKeyValue::from_i32(30));
+  config_map.insert("json.indentWidth".to_string(), ConfigKeyValue::from_i32(25));
+  config_map.insert("javascript.indentSize".to_string(), ConfigKeyValue::from_i32(24));
+  let result = resolve_config(config_map, &GlobalConfiguration::default());
+  assert_eq!(
+    get_diagnostic_property_names(&result.diagnostics),
+    vec!["indentSize", "json.indentWidth"]
+  );
+  assert_eq!(
+    result.diagnostics[0].message,
+    "Expected an indent width between 0 and 24, but found 30."
+  );
+  assert_eq!(result.config.javascript_indent_width, Some(24));
+}
+
+#[test]
 fn css_modules_config_resolves() {
   let mut config_map = ConfigKeyMap::new();
   config_map.insert("css.cssModules".to_string(), ConfigKeyValue::from_bool(true));
