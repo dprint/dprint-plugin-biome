@@ -163,16 +163,7 @@ fn formats_all_graphql_extensions() {
   };
   for file_name in ["file.graphql", "file.graphqls", "file.gql", "file.GQL"] {
     let output = format_text(&PathBuf::from(file_name), "query{a}", &config).unwrap();
-    assert_eq!(
-      output.as_deref(),
-      Some(
-        "query {
-	a
-}
-"
-      ),
-      "{file_name}"
-    );
+    assert_eq!(output.as_deref(), Some("query {\n\ta\n}\n"), "{file_name}");
   }
 }
 
