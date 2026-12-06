@@ -156,6 +156,40 @@ fn language_enabled_defaults() {
 }
 
 #[test]
+fn new_line_kind_auto_keeps_file_line_endings() {
+  let global_config = GlobalConfiguration {
+    new_line_kind: Some(NewLineKind::Auto),
+    ..Default::default()
+  };
+  let mut config_map = ConfigKeyMap::new();
+  for key in ["css.enabled", "graphql.enabled"] {
+    config_map.insert(key.to_string(), ConfigKeyValue::from_bool(true));
+  }
+  let result = resolve_config(config_map, &global_config);
+  assert!(result.diagnostics.is_empty());
+  for (file_name, crlf_text, expected_crlf) in [
+    ("file.ts", "a  ;\r\nb  ;\r\n", "a;\r\nb;\r\n"),
+    ("file.json", "[1,\r\n2]\r\n", "[1, 2]\r\n"),
+    ("file.css", "a{color:red}\r\n", "a {\r\n\tcolor: red;\r\n}\r\n"),
+    ("file.graphql", "query{a}\r\n", "query {\r\n\ta\r\n}\r\n"),
+  ] {
+    let output = format_text(&PathBuf::from(file_name), crlf_text, &result.config).unwrap();
+    assert_eq!(output.as_deref(), Some(expected_crlf), "{file_name}");
+    let lf_text = crlf_text.replace("\r\n", "\n");
+    let output = format_text(&PathBuf::from(file_name), &lf_text, &result.config).unwrap();
+    assert_eq!(output, Some(expected_crlf.replace("\r\n", "\n")), "{file_name}");
+  }
+
+  // the plugin's own option accepts it too
+  let mut config_map = ConfigKeyMap::new();
+  config_map.insert("lineEnding".to_string(), ConfigKeyValue::from_str("auto"));
+  let result = resolve_config(config_map, &GlobalConfiguration::default());
+  assert!(result.diagnostics.is_empty());
+  let output = format_text(&PathBuf::from("file.ts"), "a  ;\r\n", &result.config).unwrap();
+  assert_eq!(output.as_deref(), Some("a;\r\n"));
+}
+
+#[test]
 fn css_modules_config_resolves() {
   let mut config_map = ConfigKeyMap::new();
   config_map.insert("css.cssModules".to_string(), ConfigKeyValue::from_bool(true));

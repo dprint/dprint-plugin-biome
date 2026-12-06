@@ -155,6 +155,9 @@
       }, {
         "const": "cr",
         "description": "Carriage return."
+      }, {
+        "const": "auto",
+        "description": "Uses the line ending of the last line break in the file, or a line feed when it has none."
       }]
     },
     "indentWidth": {

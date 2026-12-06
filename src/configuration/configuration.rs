@@ -8,9 +8,11 @@ pub enum LineEnding {
   Lf,
   Cr,
   Crlf,
+  /// Uses the line ending of the last line break in the file.
+  Auto,
 }
 
-generate_str_to_from![LineEnding, [Lf, "lf"], [Cr, "cr"], [Crlf, "crlf"]];
+generate_str_to_from![LineEnding, [Lf, "lf"], [Cr, "cr"], [Crlf, "crlf"], [Auto, "auto"]];
 
 #[derive(Clone, PartialEq, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
