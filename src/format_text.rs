@@ -2,6 +2,7 @@ use biome_css_formatter::context::CssFormatOptions;
 use biome_css_parser::CssModulesKind;
 use biome_css_parser::CssParserOptions;
 use biome_formatter::IndentStyle;
+use biome_formatter::IndentWidth;
 use biome_formatter::LineEnding;
 use biome_formatter::LineWidth;
 use biome_formatter::QuoteStyle;
@@ -261,10 +262,11 @@ fn build_json_options(
       crate::configuration::IndentStyle::Space => IndentStyle::Space,
     });
   }
-  if let Some(value) = config.json_indent_width
-    && let Ok(value) = value.try_into()
-  {
-    options = options.with_indent_width(value);
+  if let Some(indent_width) = config.json_indent_width {
+    options = options.with_indent_width(
+      IndentWidth::try_from(indent_width)
+        .map_err(|err| FormatError::Config(format!("{} (Value: {})", err, indent_width)))?,
+    );
   }
   if let Some(line_ending) = line_ending {
     options = options.with_line_ending(line_ending);
@@ -312,10 +314,11 @@ fn build_css_options(
       crate::configuration::IndentStyle::Space => IndentStyle::Space,
     });
   }
-  if let Some(value) = config.css_indent_width
-    && let Ok(value) = value.try_into()
-  {
-    options = options.with_indent_width(value);
+  if let Some(indent_width) = config.css_indent_width {
+    options = options.with_indent_width(
+      IndentWidth::try_from(indent_width)
+        .map_err(|err| FormatError::Config(format!("{} (Value: {})", err, indent_width)))?,
+    );
   }
   if let Some(line_width) = config.css_line_width {
     options = options.with_line_width(
@@ -352,10 +355,11 @@ fn build_graphql_options(
       crate::configuration::IndentStyle::Space => IndentStyle::Space,
     });
   }
-  if let Some(value) = config.graphql_indent_width
-    && let Ok(value) = value.try_into()
-  {
-    options = options.with_indent_width(value);
+  if let Some(indent_width) = config.graphql_indent_width {
+    options = options.with_indent_width(
+      IndentWidth::try_from(indent_width)
+        .map_err(|err| FormatError::Config(format!("{} (Value: {})", err, indent_width)))?,
+    );
   }
   if let Some(line_width) = config.graphql_line_width {
     options = options.with_line_width(
@@ -396,10 +400,11 @@ fn build_js_options(
       crate::configuration::IndentStyle::Space => IndentStyle::Space,
     });
   }
-  if let Some(value) = config.javascript_indent_width
-    && let Ok(value) = value.try_into()
-  {
-    options = options.with_indent_width(value);
+  if let Some(indent_width) = config.javascript_indent_width {
+    options = options.with_indent_width(
+      IndentWidth::try_from(indent_width)
+        .map_err(|err| FormatError::Config(format!("{} (Value: {})", err, indent_width)))?,
+    );
   }
   if let Some(line_width) = config.javascript_line_width {
     options = options.with_line_width(
