@@ -1,6 +1,6 @@
 Wrapper plugin that formats JavaScript, TypeScript, JSON, and JSONC files via [Biome](https://biomejs.dev). It also formats CSS and GraphQL files when [enabled](#enabling-and-disabling-languages).
 
-## Install and Setup
+## Install and setup
 
 In your project's directory with a dprint.json file, run:
 
@@ -10,7 +10,7 @@ dprint add biome
 
 This will update your config file to have an entry for the plugin. Then optionally specify a `"biome"` property to add configuration:
 
-```json
+```jsonc
 {
   "biome": {
     // biome's config goes here
