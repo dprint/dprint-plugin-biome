@@ -2,6 +2,35 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://plugins.dprint.dev/dprint/dprint-plugin-biome/0.0.0/schema.json",
   "type": "object",
+  "x-plugin": {
+    "displayName": "biome",
+    "description": "Biome (JS/TS/JSON/CSS/GraphQL) wrapper plugin.",
+    "keywords": [
+      "biome",
+      "rome",
+      "javascript",
+      "typescript",
+      "json",
+      "css",
+      "graphql"
+    ],
+    "configKey": "biome",
+    "fileExtensions": [
+      "ts",
+      "tsx",
+      "mts",
+      "cts",
+      "js",
+      "jsx",
+      "cjs",
+      "mjs",
+      "json",
+      "jsonc"
+    ],
+    "configExcludes": [
+      "**/node_modules"
+    ]
+  },
   "x-playground": {
     "input": [
       "import {readFile} from 'node:fs/promises'",
