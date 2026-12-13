@@ -1,6 +1,7 @@
 use biome_css_formatter::context::CssFormatOptions;
 use biome_css_parser::CssModulesKind;
 use biome_css_parser::CssParserOptions;
+use biome_diagnostics::DiagnosticExt;
 use biome_formatter::IndentStyle;
 use biome_formatter::IndentWidth;
 use biome_formatter::LineEnding;
@@ -106,7 +107,7 @@ fn format(
             Some(trimmed_text.to_string())
           });
         }
-        return Err(FormatError::Parse(get_diagnostics_message(tree.into_diagnostics())));
+        return Err(parse_error(tree.into_diagnostics(), input_text));
       }
 
       let options = build_json_options(config, line_ending, is_package_json(file_path))?;
@@ -137,7 +138,7 @@ fn format(
         },
       );
       if tree.has_errors() {
-        return Err(FormatError::Parse(get_diagnostics_message(tree.into_diagnostics())));
+        return Err(parse_error(tree.into_diagnostics(), input_text));
       }
       let syntax = tree.syntax();
       match range {
@@ -172,7 +173,7 @@ fn format(
         },
       );
       if tree.has_errors() {
-        return Err(FormatError::Parse(get_diagnostics_message(tree.into_diagnostics())));
+        return Err(parse_error(tree.into_diagnostics(), input_text));
       }
       let syntax = tree.syntax();
       match range {
@@ -193,7 +194,7 @@ fn format(
       let options = build_graphql_options(config, line_ending)?;
       let tree = biome_graphql_parser::parse_graphql(input_text);
       if tree.has_errors() {
-        return Err(FormatError::Parse(get_diagnostics_message(tree.into_diagnostics())));
+        return Err(parse_error(tree.into_diagnostics(), input_text));
       }
       let formatted = biome_graphql_formatter::format_node(options, &tree.syntax())?;
       formatted.print()?.into_code()
@@ -246,17 +247,30 @@ fn is_package_json(file_path: &Path) -> bool {
     .is_some_and(|name| name.eq_ignore_ascii_case("package.json"))
 }
 
-fn get_diagnostics_message(diagnostics: Vec<ParseDiagnostic>) -> String {
+/// The number of diagnostics Biome's CLI shows by default. A file with code
+/// that isn't the language of its extension can have many thousands.
+const MAX_DIAGNOSTICS: usize = 20;
+
+/// Gets the error for parse diagnostics, which shows them the way Biome's CLI
+/// does, with the code they're about, and like it, only the first
+/// [`MAX_DIAGNOSTICS`] of them.
+fn parse_error(diagnostics: Vec<ParseDiagnostic>, input_text: &str) -> FormatError {
   let mut text = String::new();
-  for (i, diagnostic) in diagnostics.into_iter().enumerate() {
+  let not_shown = diagnostics.len().saturating_sub(MAX_DIAGNOSTICS);
+  for (i, diagnostic) in diagnostics.into_iter().take(MAX_DIAGNOSTICS).enumerate() {
     if i > 0 {
       text.push('\n');
     }
-    let diagnostic: biome_diagnostics::Error = diagnostic.into();
+    // the source code is what shows the lines that the diagnostic is about. It's
+    // copied into each one
+    let diagnostic = diagnostic.with_file_source_code(input_text);
     let error_text = biome_diagnostics::print_diagnostic_to_string(&diagnostic);
     text.push_str(&error_text);
   }
-  text
+  if not_shown > 0 {
+    text.push_str(&format!("\nDiagnostics not shown: {not_shown}."));
+  }
+  FormatError::Parse(text)
 }
 
 fn build_json_options(

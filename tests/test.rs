@@ -52,6 +52,9 @@ fn should_fail_on_parse_error_js() {
 
   × Const declarations must have an initialized value.
   
+  > 1 │ const t string = 5;
+      │       ^
+  
   i This variable needs to be initialized.
   
 
@@ -62,11 +65,45 @@ parse ━━━━━━━━━━━━━━━━━━━━━━━━�
   
   i An explicit or implicit semicolon is expected here...
   
+  > 1 │ const t string = 5;
+      │         ^^^^^^
+  
   i ...Which is required to end this statement
+  
+  > 1 │ const t string = 5;
+      │ ^^^^^^^^
   
 
 "#
   );
+}
+
+#[test]
+fn should_show_where_parse_errors_are() {
+  let config = Configuration::default();
+  let text = "let a = 1;\n\nconst t string = 5;\n";
+  let err = format_text(&PathBuf::from("./file.ts"), text, &config).unwrap_err();
+  let err_str = err.to_string();
+  assert!(err_str.contains("  > 3 │ const t string = 5;\n"), "{err_str}");
+  let err = format_text(&PathBuf::from("./file.json"), "{\n  \"a\": 1,\n  \"b\"\n}\n", &config).unwrap_err();
+  let err_str = err.to_string();
+  assert!(err_str.contains("  > 4 │ }\n"), "{err_str}");
+}
+
+#[test]
+fn should_show_up_to_20_parse_errors() {
+  let config = Configuration::default();
+  // almost every token of this is a parse error
+  let text = "@@ ) ] } ;; %%\n".repeat(100);
+  let err = format_text(&PathBuf::from("./file.ts"), &text, &config).unwrap_err();
+  let err_str = err.to_string();
+  assert_eq!(err_str.matches("parse ━").count(), 20);
+  let (_, last_line) = err_str.rsplit_once('\n').unwrap();
+  let not_shown = last_line
+    .strip_prefix("Diagnostics not shown: ")
+    .and_then(|count| count.strip_suffix('.'))
+    .and_then(|count| count.parse::<usize>().ok());
+  assert!(not_shown.is_some_and(|count| count > 0), "{last_line}");
 }
 
 #[test]
