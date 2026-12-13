@@ -579,7 +579,7 @@ mod test {
     ] {
       assert_eq!(js_options(&schema_config, syntax), js_options(&default_config, syntax));
     }
-    // the schema's description says that a package.json is expanded unless `json.expand` is set
+    // the default here is for other files, since a package.json defaults to `always` (covered by the specs)
     let json_options = |config: &Configuration| build_json_options(config, line_ending(config), false).unwrap();
     assert_eq!(json_options(&schema_config), json_options(&default_config));
     let css_options =
