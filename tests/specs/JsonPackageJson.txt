@@ -1,0 +1,30 @@
+-- package.json --
+== should expand all the objects and arrays, like Biome does ==
+{ "name": "a", "files": ["dist"], "scripts": { "build": "tsc" } }
+
+[expect]
+{
+	"name": "a",
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "tsc"
+	}
+}
+
+== should keep the arrays npm writes expanded ==
+{
+  "name": "a",
+  "files": [
+    "dist"
+  ]
+}
+
+[expect]
+{
+	"name": "a",
+	"files": [
+		"dist"
+	]
+}

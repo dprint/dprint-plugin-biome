@@ -1,0 +1,15 @@
+-- package.json --
+~~ json.expand: auto ~~
+== should use json.expand when it's set ==
+{
+  "name": "a",
+  "files": [
+    "dist"
+  ]
+}
+
+[expect]
+{
+	"name": "a",
+	"files": ["dist"]
+}

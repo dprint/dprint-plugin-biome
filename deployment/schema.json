@@ -429,7 +429,19 @@
       "default": true
     },
     "json.expand": {
-      "$ref": "#/definitions/expand",
+      "description": "Control expansion of objects and arrays onto multiple lines. When it isn't set, a `package.json` is formatted with `always`, like Biome does.",
+      "type": "string",
+      "default": "auto",
+      "oneOf": [{
+        "const": "auto",
+        "description": "Objects are expanded when the first property is on a new line, and arrays are expanded when they don't fit on a line."
+      }, {
+        "const": "always",
+        "description": "Objects and arrays are always expanded."
+      }, {
+        "const": "never",
+        "description": "Objects and arrays are only expanded when they don't fit on a line."
+      }],
       "x-example": {
         "extension": "json",
         "input": [
