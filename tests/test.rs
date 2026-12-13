@@ -168,6 +168,25 @@ fn formats_all_graphql_extensions() {
 }
 
 #[test]
+fn expands_package_json_files_only() {
+  let config = Configuration::default();
+  let text = "{ \"files\": [\"dist\"] }\n";
+  for file_name in ["package.json", "dir/package.json", "Package.JSON"] {
+    let output = format_text(&PathBuf::from(file_name), text, &config).unwrap();
+    assert_eq!(
+      output.as_deref(),
+      Some("{\n\t\"files\": [\n\t\t\"dist\"\n\t]\n}\n"),
+      "{file_name}"
+    );
+  }
+  for file_name in ["file.json", "package.jsonc", "my-package.json"] {
+    // already formatted with `auto`
+    let output = format_text(&PathBuf::from(file_name), text, &config).unwrap();
+    assert_eq!(output, None, "{file_name}");
+  }
+}
+
+#[test]
 fn new_line_kind_auto_keeps_file_line_endings() {
   let global_config = GlobalConfiguration {
     new_line_kind: Some(NewLineKind::Auto),

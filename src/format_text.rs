@@ -109,7 +109,7 @@ fn format(
         return Err(FormatError::Parse(get_diagnostics_message(tree.into_diagnostics())));
       }
 
-      let options = build_json_options(config, line_ending)?;
+      let options = build_json_options(config, line_ending, is_package_json(file_path))?;
       let syntax = tree.syntax();
       match range {
         Some(range) => {
@@ -238,6 +238,14 @@ fn resolve_line_ending(line_ending: Option<crate::configuration::LineEnding>, in
   })
 }
 
+/// Gets if the file is a `package.json`, which Biome recognizes by its name in any case.
+fn is_package_json(file_path: &Path) -> bool {
+  file_path
+    .file_name()
+    .and_then(|name| name.to_str())
+    .is_some_and(|name| name.eq_ignore_ascii_case("package.json"))
+}
+
 fn get_diagnostics_message(diagnostics: Vec<ParseDiagnostic>) -> String {
   let mut text = String::new();
   for (i, diagnostic) in diagnostics.into_iter().enumerate() {
@@ -254,6 +262,7 @@ fn get_diagnostics_message(diagnostics: Vec<ParseDiagnostic>) -> String {
 fn build_json_options(
   config: &Configuration,
   line_ending: Option<LineEnding>,
+  is_package_json: bool,
 ) -> Result<JsonFormatOptions, FormatError> {
   let mut options = JsonFormatOptions::default();
   if let Some(indent_style) = config.json_indent_style {
@@ -288,6 +297,9 @@ fn build_json_options(
       crate::configuration::Expand::Always => biome_formatter::Expand::Always,
       crate::configuration::Expand::Never => biome_formatter::Expand::Never,
     });
+  } else if is_package_json {
+    // like Biome, which expands everything in a package.json the way npm writes it
+    options = options.with_expand(biome_formatter::Expand::Always);
   }
   if let Some(value) = config.json_trailing_commas {
     options = options.with_trailing_commas(match value {
@@ -567,7 +579,8 @@ mod test {
     ] {
       assert_eq!(js_options(&schema_config, syntax), js_options(&default_config, syntax));
     }
-    let json_options = |config: &Configuration| build_json_options(config, line_ending(config)).unwrap();
+    // the default here is for other files, since a package.json defaults to `always` (covered by the specs)
+    let json_options = |config: &Configuration| build_json_options(config, line_ending(config), false).unwrap();
     assert_eq!(json_options(&schema_config), json_options(&default_config));
     let css_options =
       |config: &Configuration| build_css_options(config, CssFileSource::css(), line_ending(config)).unwrap();
