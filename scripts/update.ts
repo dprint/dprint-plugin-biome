@@ -27,6 +27,12 @@ $.logStep("Updating Cargo.toml...");
 const isPatchBump = cargoTomlVersion.version.major === latestTag.version.major
   && cargoTomlVersion.version.minor === latestTag.version.minor;
 cargoToml.replaceAll(cargoTomlVersion.tag, latestTag.tag);
+// re-resolve the biome crates in Cargo.lock now, so a dependency the new tag
+// needs a newer version of (ex. serde_json) gets unlocked. Otherwise the
+// checks fail on the stale lockfile. One crate is enough: cargo updates every
+// crate from the same git source together.
+$.logStep("Updating Cargo.lock...");
+await $`cargo update -p biome_formatter`;
 
 // a failing check is left for the maintenance automation to fix, and it also
 // reviews every minor bump for new or changed options, so this only reports.
