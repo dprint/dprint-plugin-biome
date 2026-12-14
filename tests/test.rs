@@ -51,6 +51,7 @@ fn should_fail_on_parse_error_js() {
     r#"parse ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   × Const declarations must have an initialized value.
+    at line 1, column 7
   
   i This variable needs to be initialized.
   
@@ -59,6 +60,7 @@ fn should_fail_on_parse_error_js() {
 parse ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   × Expected a semicolon or an implicit semicolon after a statement, but found none
+    at line 1, column 9
   
   i An explicit or implicit semicolon is expected here...
   
@@ -67,6 +69,145 @@ parse ━━━━━━━━━━━━━━━━━━━━━━━━�
 
 "#
   );
+}
+
+#[test]
+fn should_show_where_parse_errors_are() {
+  let config = Configuration {
+    css_enabled: Some(true),
+    graphql_enabled: Some(true),
+    ..Default::default()
+  };
+  for (file_name, text, expected) in [
+    (
+      "file.ts",
+      "let a = 1;\n\nconst t string = 5;\n",
+      "  × Const declarations must have an initialized value.\n    at line 3, column 7\n",
+    ),
+    // the column counts characters, and a `\r\n` is one line break
+    (
+      "file.ts",
+      "é\r\n  let t string = 5;\r\n",
+      "  × Expected a semicolon or an implicit semicolon after a statement, but found none\n    at line 2, column 9\n",
+    ),
+    // so is a `\r` on its own
+    (
+      "file.ts",
+      "a;\rconst t string = 5;",
+      "  × Const declarations must have an initialized value.\n    at line 2, column 7\n",
+    ),
+    (
+      "file.json",
+      "{\n  \"a\": 1,\n  \"b\"\n}\n",
+      "  × expected `:` but instead found `}`\n    at line 4, column 1\n",
+    ),
+    (
+      "file.css",
+      "a {\n  color: red;\n\n.b {\n  margin: 0\n}\n@media {\n",
+      "  × expected `}` but instead the file ends\n    at line 8, column 1\n",
+    ),
+    (
+      "file.graphql",
+      "query {\n  a {\n    b(\n  }\n}\n",
+      "    at line 4, column 3\n",
+    ),
+  ] {
+    let err = format_text(&PathBuf::from(file_name), text, &config).unwrap_err();
+    let err_str = err.to_string();
+    assert!(err_str.contains(expected), "{text:?}: {err_str}");
+  }
+}
+
+#[test]
+fn should_show_where_a_parse_error_without_a_message_is() {
+  // Biome's lexer reports a backslash at the end of the file with an empty message
+  let err = format_text(
+    &PathBuf::from("./file.ts"),
+    "let a = \"abc\\",
+    &Configuration::default(),
+  )
+  .unwrap_err();
+  let err_str = err.to_string();
+  assert!(err_str.contains("\n  × at line 1, column 13\n"), "{err_str}");
+}
+
+#[test]
+fn should_not_crash_on_parse_error_spans() {
+  // Biome's code frames panic on spans like these, which would stop the whole dprint run, so
+  // the plugin doesn't show them
+  let config = Configuration {
+    css_enabled: Some(true),
+    graphql_enabled: Some(true),
+    ..Default::default()
+  };
+  let long = "x".repeat(450);
+  for (file_name, text, message) in [
+    // the span is the line break after the number, and the next line is indented
+    (
+      "file.json",
+      "{\n  \"version\": 1.\n  \"name\": \"x\"\n}".to_string(),
+      "Missing fraction",
+    ),
+    (
+      "file.json",
+      "{\n  \"a\": 1e\n  \"b\": 2\n}".to_string(),
+      "Missing exponent",
+    ),
+    // the span ends inside the no-break space
+    ("file.json", "[1e\u{a0}]".to_string(), "Missing exponent"),
+    // the span starts inside the byte order mark
+    ("file.ts", "\u{feff}#{`.".to_string(), "expected `!` following a `#`"),
+    // a line wider than 400 columns, whose span ends or starts on the `\n` of a `\r\n`
+    ("file.json", format!("[\"{long}\", 1.\r\n2]"), "Missing fraction"),
+    (
+      "file.graphql",
+      format!("query {{ a(b: \"{long}\") }} \\\r\n"),
+      "at line 1,",
+    ),
+    ("file.css", format!("a {{ b: \"{long}\"; }} \\\r\n"), "at line 1,"),
+    (
+      "file.ts",
+      format!("let a = \"{long}\"; \\\r\n"),
+      "at line 1, column 463",
+    ),
+    // a line wider than 400 columns that starts with characters of no width
+    (
+      "file.ts",
+      format!("\u{0}\u{0}let a = \"{long}\";"),
+      "at line 1, column 2",
+    ),
+    (
+      "file.css",
+      format!("\u{0}\u{0}a {{ b: \"{long}\" }}"),
+      "at line 1, column 2",
+    ),
+    (
+      "file.graphql",
+      format!("\u{0}\u{0}query {{ a(b: \"{long}\") }}"),
+      "at line 1, column 2",
+    ),
+    ("file.json", format!("[1.\n\u{301}\"{long}\"]"), "at line 2, column 1"),
+  ] {
+    let result = std::panic::catch_unwind(|| format_text(&PathBuf::from(file_name), &text, &config));
+    let err = result.unwrap_or_else(|_| panic!("panicked on {text:?}")).unwrap_err();
+    assert!(err.to_string().contains(message), "{text:?}: {err}");
+  }
+}
+
+#[test]
+fn should_show_up_to_20_parse_errors() {
+  let config = Configuration::default();
+  // almost every token of this is a parse error
+  let text = "@@ ) ] } ;; %%\n".repeat(100);
+  let err = format_text(&PathBuf::from("./file.ts"), &text, &config).unwrap_err();
+  let err_str = err.to_string();
+  assert_eq!(err_str.matches("parse ━").count(), 20);
+  let options = biome_js_parser::JsParserOptions {
+    parse_class_parameter_decorators: true,
+  };
+  let diagnostics = biome_js_parser::parse(&text, biome_languages::JsFileSource::ts(), options).into_diagnostics();
+  let expected_end = format!("\nDiagnostics not shown: {}.", diagnostics.len() - 20);
+  assert!(err_str.ends_with(&expected_end), "{expected_end:?}");
 }
 
 #[test]

@@ -1,6 +1,9 @@
 use biome_css_formatter::context::CssFormatOptions;
 use biome_css_parser::CssModulesKind;
 use biome_css_parser::CssParserOptions;
+use biome_diagnostics::console::MarkupBuf;
+use biome_diagnostics::console::fmt::Display as _;
+use biome_diagnostics::console::fmt::Formatter;
 use biome_formatter::IndentStyle;
 use biome_formatter::IndentWidth;
 use biome_formatter::LineEnding;
@@ -25,6 +28,7 @@ use biome_text_size::TextSize;
 use camino::Utf8Path;
 use dprint_core::configuration::NewLineKind;
 use dprint_core::configuration::resolve_new_line_kind;
+use std::fmt::Write;
 use std::ops::Range;
 use std::path::Path;
 
@@ -106,7 +110,7 @@ fn format(
             Some(trimmed_text.to_string())
           });
         }
-        return Err(FormatError::Parse(get_diagnostics_message(tree.into_diagnostics())));
+        return Err(parse_error(tree.into_diagnostics(), input_text));
       }
 
       let options = build_json_options(config, line_ending, is_package_json(file_path))?;
@@ -137,7 +141,7 @@ fn format(
         },
       );
       if tree.has_errors() {
-        return Err(FormatError::Parse(get_diagnostics_message(tree.into_diagnostics())));
+        return Err(parse_error(tree.into_diagnostics(), input_text));
       }
       let syntax = tree.syntax();
       match range {
@@ -172,7 +176,7 @@ fn format(
         },
       );
       if tree.has_errors() {
-        return Err(FormatError::Parse(get_diagnostics_message(tree.into_diagnostics())));
+        return Err(parse_error(tree.into_diagnostics(), input_text));
       }
       let syntax = tree.syntax();
       match range {
@@ -193,7 +197,7 @@ fn format(
       let options = build_graphql_options(config, line_ending)?;
       let tree = biome_graphql_parser::parse_graphql(input_text);
       if tree.has_errors() {
-        return Err(FormatError::Parse(get_diagnostics_message(tree.into_diagnostics())));
+        return Err(parse_error(tree.into_diagnostics(), input_text));
       }
       let formatted = biome_graphql_formatter::format_node(options, &tree.syntax())?;
       formatted.print()?.into_code()
@@ -246,17 +250,77 @@ fn is_package_json(file_path: &Path) -> bool {
     .is_some_and(|name| name.eq_ignore_ascii_case("package.json"))
 }
 
-fn get_diagnostics_message(diagnostics: Vec<ParseDiagnostic>) -> String {
+/// The number of diagnostics Biome's CLI shows by default. A file with code
+/// that isn't the language of its extension can have many thousands.
+const MAX_DIAGNOSTICS: usize = 20;
+
+/// Gets the error for parse diagnostics, which shows them the way Biome's CLI
+/// does, with where each one is, and like it, only the first [`MAX_DIAGNOSTICS`]
+/// of them.
+fn parse_error(diagnostics: Vec<ParseDiagnostic>, input_text: &str) -> FormatError {
+  // Biome only shows the code a diagnostic is about when the diagnostic has the
+  // source code, and its code frames panic on some of the spans its parsers
+  // report, which would stop the whole dprint run. So the message says where
+  // the diagnostic is instead.
+  let line_starts = LineStarts::new(input_text);
+  let not_shown = diagnostics.len().saturating_sub(MAX_DIAGNOSTICS);
   let mut text = String::new();
-  for (i, diagnostic) in diagnostics.into_iter().enumerate() {
+  for (i, mut diagnostic) in diagnostics.into_iter().take(MAX_DIAGNOSTICS).enumerate() {
     if i > 0 {
       text.push('\n');
     }
-    let diagnostic: biome_diagnostics::Error = diagnostic.into();
-    let error_text = biome_diagnostics::print_diagnostic_to_string(&diagnostic);
-    text.push_str(&error_text);
+    if let Some(span) = diagnostic.span() {
+      let (line, column) = line_starts.position(input_text, usize::from(span.start()));
+      // added to the markup of the message, since its description has been through
+      // Biome's sanitizer already, and a message can be empty
+      let mut message = MarkupBuf::default();
+      diagnostic.message.fmt(&mut Formatter::new(&mut message)).unwrap();
+      let separator = if message.is_empty() { "" } else { "\n" };
+      Formatter::new(&mut message)
+        .write_fmt(format_args!("{separator}at line {line}, column {column}"))
+        .unwrap();
+      diagnostic.message.set_message(message);
+    }
+    let diagnostic = biome_diagnostics::Error::from(diagnostic);
+    text.push_str(&biome_diagnostics::print_diagnostic_to_string(&diagnostic));
   }
-  text
+  if not_shown > 0 {
+    write!(text, "\nDiagnostics not shown: {not_shown}.").unwrap();
+  }
+  FormatError::Parse(text)
+}
+
+/// Where each line of a text starts, to find the positions of offsets in it
+/// without going over the text again for each one.
+struct LineStarts(Vec<usize>);
+
+impl LineStarts {
+  /// Finds the lines, which end at a `\n`, a `\r\n` or a `\r`.
+  fn new(text: &str) -> Self {
+    let bytes = text.as_bytes();
+    let line_starts = text
+      .match_indices(['\n', '\r'])
+      .filter(|(index, _)| !(bytes[*index] == b'\r' && bytes.get(index + 1) == Some(&b'\n')))
+      .map(|(index, _)| index + 1);
+    Self(std::iter::once(0).chain(line_starts).collect())
+  }
+
+  /// Gets the one-based line and column of a byte offset in the text, where the
+  /// column counts characters.
+  fn position(&self, text: &str, offset: usize) -> (usize, usize) {
+    let mut offset = offset.min(text.len());
+    while !text.is_char_boundary(offset) {
+      offset -= 1;
+    }
+    // the `\n` of a `\r\n` is where the line ends, like its `\r`
+    if offset > 0 && text.as_bytes()[offset - 1] == b'\r' && text.as_bytes().get(offset) == Some(&b'\n') {
+      offset -= 1;
+    }
+    // the first line starts at 0, so this is at least 1
+    let line = self.0.partition_point(|line_start| *line_start <= offset);
+    let column = text[self.0[line - 1]..offset].chars().count() + 1;
+    (line, column)
+  }
 }
 
 fn build_json_options(
@@ -520,6 +584,26 @@ fn clamp_to_char_boundaries(text: &str, range: Range<usize>) -> Range<usize> {
 #[cfg(test)]
 mod test {
   use super::*;
+
+  #[test]
+  fn gets_positions() {
+    let position = |text: &str, offset: usize| LineStarts::new(text).position(text, offset);
+    assert_eq!(position("ab\ncd", 0), (1, 1));
+    assert_eq!(position("ab\ncd", 4), (2, 2));
+    // the column counts characters
+    assert_eq!(position("é\néa", 5), (2, 2));
+    // an offset inside a character is the character's
+    assert_eq!(position("aé", 2), (1, 2));
+    // an offset past the end is the end
+    assert_eq!(position("ab\ncd", 99), (2, 3));
+    // a `\r\n` is one line break, which the line ends at
+    assert_eq!(position("ab\r\ncd", 4), (2, 1));
+    assert_eq!(position("ab\r\ncd", 3), (1, 3));
+    assert_eq!(position("ab\r\ncd", 2), (1, 3));
+    // and so is a `\r` on its own
+    assert_eq!(position("a\rb\r\r\nc", 2), (2, 1));
+    assert_eq!(position("a\rb\r\r\nc", 6), (4, 1));
+  }
 
   #[test]
   fn handles_bom() {
