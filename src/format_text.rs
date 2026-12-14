@@ -1,19 +1,7 @@
 use biome_css_formatter::context::CssFormatOptions;
 use biome_css_parser::CssModulesKind;
 use biome_css_parser::CssParserOptions;
-use biome_diagnostics::Category;
-use biome_diagnostics::Diagnostic;
-use biome_diagnostics::DiagnosticTags;
-use biome_diagnostics::LineIndex;
-use biome_diagnostics::LineIndexBuf;
-use biome_diagnostics::Location;
-use biome_diagnostics::LogCategory;
-use biome_diagnostics::PrintDiagnostic;
-use biome_diagnostics::Severity;
-use biome_diagnostics::SourceCode;
-use biome_diagnostics::Visit;
-use biome_diagnostics::console;
-use biome_diagnostics::termcolor;
+use biome_diagnostics::MessageAndDescription;
 use biome_formatter::IndentStyle;
 use biome_formatter::IndentWidth;
 use biome_formatter::LineEnding;
@@ -38,7 +26,7 @@ use biome_text_size::TextSize;
 use camino::Utf8Path;
 use dprint_core::configuration::NewLineKind;
 use dprint_core::configuration::resolve_new_line_kind;
-use std::io::Write;
+use std::fmt::Write;
 use std::ops::Range;
 use std::path::Path;
 
@@ -265,163 +253,65 @@ fn is_package_json(file_path: &Path) -> bool {
 const MAX_DIAGNOSTICS: usize = 20;
 
 /// Gets the error for parse diagnostics, which shows them the way Biome's CLI
-/// does, with the code they're about, and like it, only the first
-/// [`MAX_DIAGNOSTICS`] of them.
+/// does, with where each one is, and like it, only the first [`MAX_DIAGNOSTICS`]
+/// of them.
 fn parse_error(diagnostics: Vec<ParseDiagnostic>, input_text: &str) -> FormatError {
-  // Each code frame looks up its lines in this. Without one, Biome makes it again
-  // for every frame.
-  let line_index = LineIndexBuf::from_source_text(input_text);
-  let source_code = SourceCode {
-    text: input_text,
-    line_starts: Some(&*line_index),
-  };
-  let mut buffer = termcolor::Buffer::no_color();
-  for (i, diagnostic) in diagnostics.iter().take(MAX_DIAGNOSTICS).enumerate() {
-    if i > 0 {
-      buffer.write_all(b"\n").unwrap();
-    }
-    // what `biome_diagnostics::print_diagnostic_to_string` prints, which needs a
-    // diagnostic with its own copy of the source code
-    let diagnostic = WithSourceCode {
-      diagnostic,
-      source_code,
-    };
-    console::fmt::Display::fmt(
-      &PrintDiagnostic::verbose(&diagnostic),
-      &mut console::fmt::Formatter::new(&mut console::fmt::Termcolor(&mut buffer)),
-    )
-    .unwrap();
-    buffer.write_all(b"\n").unwrap();
-  }
+  // Biome only shows the code a diagnostic is about when the diagnostic has the
+  // source code, and its code frames panic on some of the spans its parsers
+  // report, which would stop the whole dprint run. So the message says where
+  // the diagnostic is instead.
+  let line_starts = LineStarts::new(input_text);
   let not_shown = diagnostics.len().saturating_sub(MAX_DIAGNOSTICS);
-  if not_shown > 0 {
-    write!(buffer, "\nDiagnostics not shown: {not_shown}.").unwrap();
+  let mut text = String::new();
+  for (i, mut diagnostic) in diagnostics.into_iter().take(MAX_DIAGNOSTICS).enumerate() {
+    if i > 0 {
+      text.push('\n');
+    }
+    if let Some(span) = diagnostic.span() {
+      let (line, column) = line_starts.position(input_text, usize::from(span.start()));
+      diagnostic.message =
+        MessageAndDescription::from(format!("{}\nat line {line}, column {column}", diagnostic.message));
+    }
+    let diagnostic = biome_diagnostics::Error::from(diagnostic);
+    text.push_str(&biome_diagnostics::print_diagnostic_to_string(&diagnostic));
   }
-  // the printer only writes text, and a panic here would stop the whole dprint run
-  let text =
-    String::from_utf8(buffer.into_inner()).unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned());
+  if not_shown > 0 {
+    write!(text, "\nDiagnostics not shown: {not_shown}.").unwrap();
+  }
   FormatError::Parse(text)
 }
 
-/// A parse diagnostic with the source code it's about, which is what Biome
-/// needs to print code frames. Unlike
-/// [`biome_diagnostics::DiagnosticExt::with_file_source_code`],
-/// it borrows the code instead of copying it, and it moves spans to where the
-/// code frame can show them.
-#[derive(Debug)]
-struct WithSourceCode<'a> {
-  diagnostic: &'a ParseDiagnostic,
-  source_code: SourceCode<&'a str, &'a LineIndex>,
-}
+/// Where each line of a text starts, to find the positions of offsets in it
+/// without going over the text again for each one.
+struct LineStarts(Vec<usize>);
 
-impl Diagnostic for WithSourceCode<'_> {
-  fn category(&self) -> Option<&'static Category> {
-    Diagnostic::category(self.diagnostic)
+impl LineStarts {
+  /// Finds the lines, which end at a `\n`, a `\r\n` or a `\r`.
+  fn new(text: &str) -> Self {
+    let bytes = text.as_bytes();
+    let line_starts = text
+      .match_indices(['\n', '\r'])
+      .filter(|(index, _)| !(bytes[*index] == b'\r' && bytes.get(index + 1) == Some(&b'\n')))
+      .map(|(index, _)| index + 1);
+    Self(std::iter::once(0).chain(line_starts).collect())
   }
 
-  fn severity(&self) -> Severity {
-    Diagnostic::severity(self.diagnostic)
-  }
-
-  fn description(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    Diagnostic::description(self.diagnostic, fmt)
-  }
-
-  fn message(&self, fmt: &mut console::fmt::Formatter<'_>) -> std::io::Result<()> {
-    Diagnostic::message(self.diagnostic, fmt)
-  }
-
-  fn advices(&self, visitor: &mut dyn Visit) -> std::io::Result<()> {
-    Diagnostic::advices(
-      self.diagnostic,
-      &mut WithSourceCodeVisitor {
-        visitor,
-        source_code: self.source_code,
-      },
-    )
-  }
-
-  fn verbose_advices(&self, visitor: &mut dyn Visit) -> std::io::Result<()> {
-    Diagnostic::verbose_advices(
-      self.diagnostic,
-      &mut WithSourceCodeVisitor {
-        visitor,
-        source_code: self.source_code,
-      },
-    )
-  }
-
-  fn location(&self) -> Location<'_> {
-    with_source_code(Diagnostic::location(self.diagnostic), self.source_code)
-  }
-
-  fn tags(&self) -> DiagnosticTags {
-    Diagnostic::tags(self.diagnostic)
-  }
-}
-
-/// Gives the code frames of a parse diagnostic's advices the source code. A
-/// parse diagnostic's advices only have logs, lists and code frames.
-struct WithSourceCodeVisitor<'a, 'v> {
-  visitor: &'v mut dyn Visit,
-  source_code: SourceCode<&'a str, &'a LineIndex>,
-}
-
-impl Visit for WithSourceCodeVisitor<'_, '_> {
-  fn record_log(&mut self, category: LogCategory, text: &dyn console::fmt::Display) -> std::io::Result<()> {
-    self.visitor.record_log(category, text)
-  }
-
-  fn record_list(&mut self, list: &[&dyn console::fmt::Display]) -> std::io::Result<()> {
-    self.visitor.record_list(list)
-  }
-
-  fn record_frame(&mut self, location: Location<'_>) -> std::io::Result<()> {
-    self.visitor.record_frame(with_source_code(location, self.source_code))
-  }
-}
-
-fn with_source_code<'a>(location: Location<'a>, source_code: SourceCode<&'a str, &'a LineIndex>) -> Location<'a> {
-  Location {
-    span: location.span.map(|span| printable_span(source_code, span)),
-    source_code: Some(source_code),
-    ..location
-  }
-}
-
-/// Moves a span to where Biome's code frame can show it, since it panics on a
-/// span that starts or ends inside a character, and on a span over more than one
-/// line that starts on the `\n` of a `\r\n` or ends in the indentation of a line.
-/// Some of Biome's parsers report spans like these (ex. the line break after the
-/// `1.` of a JSON number). Other spans are kept as they are.
-fn printable_span(source_code: SourceCode<&str, &LineIndex>, span: TextRange) -> TextRange {
-  let text = source_code.text;
-  let bytes = text.as_bytes();
-  let mut end = text.ceil_char_boundary(usize::from(span.end()).min(text.len()));
-  let mut start = text.floor_char_boundary(usize::from(span.start()).min(end));
-  let end_line_start = source_code
-    .line_starts
-    .and_then(|line_starts| {
-      let line = line_starts.partition_point(|line_start| usize::from(*line_start) <= end);
-      line_starts.get(line.checked_sub(1)?)
-    })
-    .map_or(0, |line_start| usize::from(*line_start));
-  if end_line_start > start {
-    // the first line is marked from the start to the end of the line, which is
-    // before its line break
-    if start > 0 && bytes[start - 1] == b'\r' && bytes.get(start) == Some(&b'\n') {
-      start -= 1;
+  /// Gets the one-based line and column of a byte offset in the text, where the
+  /// column counts characters.
+  fn position(&self, text: &str, offset: usize) -> (usize, usize) {
+    let mut offset = offset.min(text.len());
+    while !text.is_char_boundary(offset) {
+      offset -= 1;
     }
-    // and the last line from the end of its indentation to the end
-    let line = &text[end_line_start..];
-    let line = &line[..line.find(['\r', '\n']).unwrap_or(line.len())];
-    let indent_end = end_line_start + line.len() - line.trim_start().len();
-    if end < indent_end {
-      // end after the last character of a line before instead
-      end = text[..end_line_start].trim_end_matches(['\r', '\n']).len().max(start);
+    // the `\n` of a `\r\n` is where the line ends, like its `\r`
+    if offset > 0 && text.as_bytes()[offset - 1] == b'\r' && text.as_bytes().get(offset) == Some(&b'\n') {
+      offset -= 1;
     }
+    // the first line starts at 0, so this is at least 1
+    let line = self.0.partition_point(|line_start| *line_start <= offset);
+    let column = text[self.0[line - 1]..offset].chars().count() + 1;
+    (line, column)
   }
-  TextRange::new(TextSize::from(start as u32), TextSize::from(end as u32))
 }
 
 fn build_json_options(
@@ -687,36 +577,23 @@ mod test {
   use super::*;
 
   #[test]
-  fn printable_span_moves_spans_a_code_frame_cannot_show() {
-    let printable = |text: &str, start: u32, end: u32| {
-      let line_index = LineIndexBuf::from_source_text(text);
-      let source_code = SourceCode {
-        text,
-        line_starts: Some(&*line_index),
-      };
-      let span = printable_span(source_code, TextRange::new(start.into(), end.into()));
-      (u32::from(span.start()), u32::from(span.end()))
-    };
-    // widened to the whole character
-    assert_eq!(printable("a\u{a0}b", 2, 2), (1, 3));
-    // clamped to the text
-    assert_eq!(printable("ab", 1, 9), (1, 2));
-    // starts at the `\r` instead of the `\n` of a `\r\n`
-    assert_eq!(printable("a\r\nb", 2, 4), (1, 4));
-    // ends at the end of the line before instead of in the indentation of the next one
-    assert_eq!(printable("a\n  b", 1, 2), (1, 1));
-    assert_eq!(printable("a\r\n  b", 0, 4), (0, 1));
-    assert_eq!(printable("a\n\n\t\tb", 0, 4), (0, 1));
-    // a whitespace-only line is all indentation
-    assert_eq!(printable("a\n   \nb", 0, 3), (0, 1));
-    // kept as they are
-    assert_eq!(printable("a\n  b", 0, 5), (0, 5));
-    assert_eq!(printable("a\nb", 0, 2), (0, 2));
-    assert_eq!(printable("  a  b", 1, 4), (1, 4));
-    // a span on one line can start on the `\n` of a `\r\n`
-    assert_eq!(printable("a\r\nb", 2, 2), (2, 2));
-    // a lone `\r` is a line break too
-    assert_eq!(printable("a\r  b", 0, 3), (0, 1));
+  fn gets_positions() {
+    let position = |text: &str, offset: usize| LineStarts::new(text).position(text, offset);
+    assert_eq!(position("ab\ncd", 0), (1, 1));
+    assert_eq!(position("ab\ncd", 4), (2, 2));
+    // the column counts characters
+    assert_eq!(position("é\néa", 5), (2, 2));
+    // an offset inside a character is the character's
+    assert_eq!(position("aé", 2), (1, 2));
+    // an offset past the end is the end
+    assert_eq!(position("ab\ncd", 99), (2, 3));
+    // a `\r\n` is one line break, which the line ends at
+    assert_eq!(position("ab\r\ncd", 4), (2, 1));
+    assert_eq!(position("ab\r\ncd", 3), (1, 3));
+    assert_eq!(position("ab\r\ncd", 2), (1, 3));
+    // and so is a `\r` on its own
+    assert_eq!(position("a\rb\r\r\nc", 2), (2, 1));
+    assert_eq!(position("a\rb\r\r\nc", 6), (4, 1));
   }
 
   #[test]
