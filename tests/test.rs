@@ -88,6 +88,40 @@ fn should_show_where_parse_errors_are() {
   let err = format_text(&PathBuf::from("./file.json"), "{\n  \"a\": 1,\n  \"b\"\n}\n", &config).unwrap_err();
   let err_str = err.to_string();
   assert!(err_str.contains("  > 4 │ }\n"), "{err_str}");
+  let config = Configuration {
+    graphql_enabled: Some(true),
+    ..Default::default()
+  };
+  let text = "query {\n  a {\n    b(\n  }\n}\n";
+  let err = format_text(&PathBuf::from("./file.graphql"), text, &config).unwrap_err();
+  let err_str = err.to_string();
+  assert!(
+    err_str.contains("  > 4 │   }\n      │   ^\n  > 5 │ }\n      │ ^\n"),
+    "{err_str}"
+  );
+}
+
+#[test]
+fn should_show_parse_errors_with_spans_a_code_frame_cannot_show() {
+  // Biome's code frame panics on these spans, which would stop the whole dprint run
+  let config = Configuration::default();
+  for (file_name, text, message) in [
+    // the span is the line break after the number, and the next line is indented
+    (
+      "file.json",
+      "{\n  \"version\": 1.\n  \"name\": \"x\"\n}",
+      "Missing fraction",
+    ),
+    ("file.json", "{\n  \"a\": 1e\n  \"b\": 2\n}", "Missing exponent"),
+    // the span ends inside the no-break space
+    ("file.json", "[1e\u{a0}]", "Missing exponent"),
+    // the span starts inside the byte order mark
+    ("file.ts", "\u{feff}#{`.", "expected `!` following a `#`"),
+  ] {
+    let result = std::panic::catch_unwind(|| format_text(&PathBuf::from(file_name), text, &config));
+    let err = result.unwrap_or_else(|_| panic!("panicked on {text:?}")).unwrap_err();
+    assert!(err.to_string().contains(message), "{text:?}: {err}");
+  }
 }
 
 #[test]
@@ -98,12 +132,12 @@ fn should_show_up_to_20_parse_errors() {
   let err = format_text(&PathBuf::from("./file.ts"), &text, &config).unwrap_err();
   let err_str = err.to_string();
   assert_eq!(err_str.matches("parse ━").count(), 20);
-  let (_, last_line) = err_str.rsplit_once('\n').unwrap();
-  let not_shown = last_line
-    .strip_prefix("Diagnostics not shown: ")
-    .and_then(|count| count.strip_suffix('.'))
-    .and_then(|count| count.parse::<usize>().ok());
-  assert!(not_shown.is_some_and(|count| count > 0), "{last_line}");
+  let options = biome_js_parser::JsParserOptions {
+    parse_class_parameter_decorators: true,
+  };
+  let diagnostics = biome_js_parser::parse(&text, biome_languages::JsFileSource::ts(), options).into_diagnostics();
+  let expected_end = format!("\nDiagnostics not shown: {}.", diagnostics.len() - 20);
+  assert!(err_str.ends_with(&expected_end), "{expected_end:?}");
 }
 
 #[test]
