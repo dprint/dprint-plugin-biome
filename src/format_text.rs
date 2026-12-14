@@ -1,7 +1,9 @@
 use biome_css_formatter::context::CssFormatOptions;
 use biome_css_parser::CssModulesKind;
 use biome_css_parser::CssParserOptions;
-use biome_diagnostics::MessageAndDescription;
+use biome_diagnostics::console::MarkupBuf;
+use biome_diagnostics::console::fmt::Display as _;
+use biome_diagnostics::console::fmt::Formatter;
 use biome_formatter::IndentStyle;
 use biome_formatter::IndentWidth;
 use biome_formatter::LineEnding;
@@ -269,8 +271,15 @@ fn parse_error(diagnostics: Vec<ParseDiagnostic>, input_text: &str) -> FormatErr
     }
     if let Some(span) = diagnostic.span() {
       let (line, column) = line_starts.position(input_text, usize::from(span.start()));
-      diagnostic.message =
-        MessageAndDescription::from(format!("{}\nat line {line}, column {column}", diagnostic.message));
+      // added to the markup of the message, since its description has been through
+      // Biome's sanitizer already, and a message can be empty
+      let mut message = MarkupBuf::default();
+      diagnostic.message.fmt(&mut Formatter::new(&mut message)).unwrap();
+      let separator = if message.is_empty() { "" } else { "\n" };
+      Formatter::new(&mut message)
+        .write_fmt(format_args!("{separator}at line {line}, column {column}"))
+        .unwrap();
+      diagnostic.message.set_message(message);
     }
     let diagnostic = biome_diagnostics::Error::from(diagnostic);
     text.push_str(&biome_diagnostics::print_diagnostic_to_string(&diagnostic));

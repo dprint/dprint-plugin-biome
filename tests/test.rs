@@ -119,6 +119,19 @@ fn should_show_where_parse_errors_are() {
 }
 
 #[test]
+fn should_show_where_a_parse_error_without_a_message_is() {
+  // Biome's lexer reports a backslash at the end of the file with an empty message
+  let err = format_text(
+    &PathBuf::from("./file.ts"),
+    "let a = \"abc\\",
+    &Configuration::default(),
+  )
+  .unwrap_err();
+  let err_str = err.to_string();
+  assert!(err_str.contains("\n  × at line 1, column 13\n"), "{err_str}");
+}
+
+#[test]
 fn should_not_crash_on_parse_error_spans() {
   // Biome's code frames panic on spans like these, which would stop the whole dprint run, so
   // the plugin doesn't show them
